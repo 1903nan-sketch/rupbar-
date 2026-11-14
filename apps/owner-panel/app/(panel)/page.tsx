@@ -1,4 +1,4 @@
-import { formatBRL, formatQty, type Measure } from '@rupbar/core';
+import { BUSINESS_DAY_START_HOUR, formatBRL, formatQty, type Measure } from '@rupbar/core';
 import {
   AlertTriangle,
   ArrowRight,
@@ -30,7 +30,7 @@ import {
   DASHBOARD_PERIODS,
   dashboardPeriod,
   daysBetween,
-  hourInBrazil,
+  barHourIndex,
   lossesTotal,
   salesByHour,
   salesSummary,
@@ -73,8 +73,12 @@ export default async function Overview({ searchParams }: { searchParams: Promise
   // Série do gráfico: por hora (hoje, até a hora atual) ou por dia (7/30 dias, dias sem venda = 0).
   let points: AreaPoint[];
   if (hours) {
-    const upTo = hourInBrazil();
-    points = hours.slice(0, upTo + 1).map((v, h) => ({ label: `${h}h`, full: `${h}h–${h + 1}h`, value: v }));
+    // O dia do bar começa às 05h: a madrugada aparece no fim, depois das 23h.
+    const upTo = barHourIndex();
+    points = hours.slice(0, upTo + 1).map((v, i) => {
+      const h = (i + BUSINESS_DAY_START_HOUR) % 24;
+      return { label: `${h}h`, full: `${h}h–${(h + 1) % 24}h`, value: v };
+    });
   } else {
     const byDay = new Map((cur?.byDay ?? []).map((d) => [d.day, Number(d.total)]));
     const days = [...new Set([...daysBetween(period.de, period.ate), ...byDay.keys()])].sort();

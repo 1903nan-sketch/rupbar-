@@ -1,4 +1,4 @@
-import type { PaymentMethod } from '@rupbar/core';
+import { addDays, barDay, BUSINESS_DAY_START_HOUR, reportWindow, type PaymentMethod } from '@rupbar/core';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { supabaseServer } from './supabase/server';
@@ -77,16 +77,18 @@ export async function deviceStatus(establishmentId: string): Promise<DeviceStatu
   return (data?.[0] as DeviceStatus) ?? null;
 }
 
-/** Período a partir de ?de=AAAA-MM-DD&ate=AAAA-MM-DD (fuso de Brasília). */
+/**
+ * Período a partir de ?de=AAAA-MM-DD&ate=AAAA-MM-DD, no "dia do bar" igual ao PC:
+ * cada dia vai das 05:00 às 05:00 do dia seguinte (fuso de Brasília). Assim a
+ * madrugada de sexta pra sábado conta na sexta, e "hoje" às 19h não mostra a noite passada.
+ */
 export function periodFrom(params: Record<string, string | string[] | undefined>, defaultDays = 7) {
-  const tz = '-03:00';
-  const today = new Date(Date.now() - TZ_OFFSET_MS).toISOString().slice(0, 10);
-  const start = new Date(Date.now() - TZ_OFFSET_MS - (defaultDays - 1) * DAY_MS).toISOString().slice(0, 10);
+  const today = barDay();
+  const start = addDays(today, -(defaultDays - 1));
   const de = typeof params.de === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(params.de) ? params.de : start;
   const ate = typeof params.ate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(params.ate) ? params.ate : today;
-  const to = new Date(`${ate}T00:00:00${tz}`);
-  to.setUTCDate(to.getUTCDate() + 1);
-  return { de, ate, from: new Date(`${de}T00:00:00${tz}`).toISOString(), to: to.toISOString() };
+  const w = reportWindow(de, ate);
+  return { de: w.de, ate: w.ate, from: w.from, to: w.to };
 }
 
 // ------------------------------------------------------------ visão geral
@@ -150,8 +152,9 @@ export async function salesByHour(sb: Sb, establishmentId: string, from: string,
       .order('created_at')
       .range(page * PAGE, page * PAGE + PAGE - 1);
     for (const r of data ?? []) {
+      // Posição no dia do bar: 0 = 05h, 19 = 00h, 23 = 04h.
       const h = new Date(Date.parse(r.created_at as string) - TZ_OFFSET_MS).getUTCHours();
-      hours[h]! += Number(r.quantity) * Number(r.unit_price_cents);
+      hours[(h - BUSINESS_DAY_START_HOUR + 24) % 24]! += Number(r.quantity) * Number(r.unit_price_cents);
     }
     if (!data || data.length < PAGE) break;
   }
@@ -179,6 +182,11 @@ export async function activeHookahs(sb: Sb, establishmentId: string): Promise<Ac
 /** Hora atual em Brasília (0–23). */
 export function hourInBrazil(now = Date.now()): number {
   return new Date(now - TZ_OFFSET_MS).getUTCHours();
+}
+
+/** Quantas horas do dia do bar já passaram (0 às 05h, 19 à meia-noite). */
+export function barHourIndex(now = Date.now()): number {
+  return (hourInBrazil(now) - BUSINESS_DAY_START_HOUR + 24) % 24;
 }
 
 /** Lista contínua de dias (AAAA-MM-DD) entre `de` e `ate`, inclusive. */
