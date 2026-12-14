@@ -1,6 +1,7 @@
 import { isStale } from '@rupbar/core';
 import { Cloud, CloudOff, Database, Lock, Monitor, Repeat2, ShieldOff, Timer, Workflow } from 'lucide-react';
 import { revalidatePath } from 'next/cache';
+import { ConfirmSubmit } from '@/components/ConfirmSubmit';
 import { Badge, Card, Empty, PageHeader, Stat, stagger } from '@/components/ui';
 import { currentEstablishment } from '@/lib/data';
 import { ago, fmtFull } from '@/lib/format';
@@ -86,9 +87,12 @@ export default async function SyncPage() {
                   {!revoked && (
                     <form action={revoke}>
                       <input type="hidden" name="id" value={d.id as string} />
-                      <button className="btn danger small" type="submit">
+                      <ConfirmSubmit
+                        className="btn danger small"
+                        message="Desconectar este PC da nuvem? O site para de receber os dados do bar até alguém entrar de novo em Configurações → Sincronização no PC."
+                      >
                         <ShieldOff size={14} aria-hidden="true" /> Revogar acesso
-                      </button>
+                      </ConfirmSubmit>
                     </form>
                   )}
                 </li>
