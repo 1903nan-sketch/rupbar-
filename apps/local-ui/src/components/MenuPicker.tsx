@@ -53,6 +53,8 @@ export interface CartOption {
   priceDeltaCents: number;
   /** Metade do meio a meio: priceDeltaCents é o preço da porção inteira. */
   half?: boolean;
+  /** Combo dividido entre sabores (2 de coco + 2 de maracujá): unidades desta opção. */
+  quantity?: number;
 }
 export interface CartLine {
   /** Produto + escolhas: o mesmo drink com energéticos diferentes vira linhas diferentes. */
@@ -63,7 +65,7 @@ export interface CartLine {
   notes: string;
 }
 
-export const lineKey = (item: MenuItem, options: CartOption[]) => [item.presentationId, ...options.map((o) => o.choiceId)].join('|');
+export const lineKey = (item: MenuItem, options: CartOption[]) => [item.presentationId, ...options.map((o) => (o.quantity ? `${o.choiceId}x${o.quantity}` : o.choiceId))].join('|');
 /** Preço da linha: meio a meio cobra a metade mais cara; as outras escolhas somam. */
 export const unitPriceOf = (l: Pick<CartLine, 'item' | 'options'>) => {
   const halves = l.options.filter((o) => o.half).map((o) => o.priceDeltaCents);
@@ -166,7 +168,7 @@ export function useCart() {
   const qtyOf = (id: string) => lines.filter((l) => l.item.presentationId === id && !isHalf(l)).reduce((a, l) => a + l.quantity, 0);
   const payload = () => lines.map((l) => ({
     presentationId: l.item.presentationId, quantity: l.quantity, notes: l.notes || null,
-    options: l.options.filter((o) => !o.half).map((o) => ({ groupId: o.groupId, choiceId: o.choiceId })),
+    options: l.options.filter((o) => !o.half).map((o) => (o.quantity ? { groupId: o.groupId, choiceId: o.choiceId, quantity: o.quantity } : { groupId: o.groupId, choiceId: o.choiceId })),
     halves: l.options.filter((o) => o.half).map((o) => o.choiceId),
   }));
   return { lines, add, changeLine, removeOne, setNotes, clear, total, count, qtyOf, payload, requestKey };
@@ -330,27 +332,75 @@ export function MenuPicker({ cart, compact, autoFocus }: { cart: Cart; compact?:
 /**
  * Escolhas do item (ex.: sabor do gin → energético → gelo): toque numa opção
  * de cada grupo. Opção única disponível já vem marcada; esgotadas não entram.
+ * Nos combos com várias unidades (4 gelos) dá para dividir entre sabores: o
+ * primeiro toque leva todas; tocar em outro sabor passa uma unidade para ele;
+ * o "−" tira uma.
  */
 export function OptionChooser({ item, groups, onClose, onAdd }: {
   item: MenuItem; groups: OptionGroup[]; onClose: () => void; onAdd: (options: CartOption[]) => void;
 }) {
-  const [picked, setPicked] = useState<Record<string, string>>(() => {
-    const init: Record<string, string> = {};
+  const qtyOf = (g: OptionGroup) => (g.half ? 1 : item.optionQty?.[g.id] ?? 1);
+  /** Por grupo: opção → unidades escolhidas. */
+  const [picked, setPicked] = useState<Record<string, Record<string, number>>>(() => {
+    const init: Record<string, Record<string, number>> = {};
     for (const g of groups) {
       const available = g.choices.filter((c) => !c.soldOut);
-      if (g.required && available.length === 1) init[g.id] = available[0]!.id;
+      if (g.required && available.length === 1) init[g.id] = { [available[0]!.id]: qtyOf(g) };
     }
     return init;
   });
-  const qtyOf = (g: OptionGroup) => item.optionQty?.[g.id] ?? 1;
-  const options: CartOption[] = groups.flatMap((g) => {
-    const c = g.choices.find((x) => x.id === picked[g.id]);
+  const totalOf = (g: OptionGroup) => Object.values(picked[g.id] ?? {}).reduce((a, n) => a + n, 0);
+
+  const tap = (g: OptionGroup, choiceId: string) => setPicked((p) => {
     const n = qtyOf(g);
-    if (c && g.half) return [{ groupId: g.id, choiceId: c.id, choice: `½ ${c.name}`, priceDeltaCents: c.priceDeltaCents, half: true }];
-    return c ? [{ groupId: g.id, choiceId: c.id, choice: n > 1 ? `${n}× ${c.name}` : c.name, priceDeltaCents: c.priceDeltaCents * n }] : [];
+    const cur = { ...(p[g.id] ?? {}) };
+    const on = (cur[choiceId] ?? 0) > 0;
+    if (n === 1) {
+      if (on && !g.required) return { ...p, [g.id]: {} };
+      return { ...p, [g.id]: { [choiceId]: 1 } };
+    }
+    const total = Object.values(cur).reduce((a, x) => a + x, 0);
+    if (total === 0) return { ...p, [g.id]: { [choiceId]: n } }; // primeiro toque: todos do mesmo sabor
+    if (total < n) cur[choiceId] = (cur[choiceId] ?? 0) + 1;
+    else {
+      // Cheio: passa uma unidade do sabor que tem mais para este.
+      const from = Object.entries(cur).filter(([id, q]) => id !== choiceId && q > 0).sort((a, b) => b[1] - a[1])[0];
+      if (!from) return p;
+      cur[from[0]] = from[1] - 1;
+      if (!cur[from[0]]) delete cur[from[0]];
+      cur[choiceId] = (cur[choiceId] ?? 0) + 1;
+    }
+    return { ...p, [g.id]: cur };
   });
-  const missing = groups.filter((g) => g.required && !picked[g.id]);
+  const minus = (g: OptionGroup, choiceId: string) => setPicked((p) => {
+    const cur = { ...(p[g.id] ?? {}) };
+    cur[choiceId] = (cur[choiceId] ?? 0) - 1;
+    if (cur[choiceId]! <= 0) delete cur[choiceId];
+    return { ...p, [g.id]: cur };
+  });
+
+  const options: CartOption[] = groups.flatMap((g) => {
+    const n = qtyOf(g);
+    const entries = g.choices.map((c) => [c, picked[g.id]?.[c.id] ?? 0] as const).filter(([, q]) => q > 0);
+    if (g.half) return entries.map(([c]) => ({ groupId: g.id, choiceId: c.id, choice: `½ ${c.name}`, priceDeltaCents: c.priceDeltaCents, half: true }));
+    if (n === 1) return entries.map(([c]) => ({ groupId: g.id, choiceId: c.id, choice: c.name, priceDeltaCents: c.priceDeltaCents }));
+    // Um sabor só: igual a antes (sem dividir). Vários: cada um com a sua quantidade.
+    if (entries.length === 1 && entries[0]![1] === n) {
+      const c = entries[0]![0];
+      return [{ groupId: g.id, choiceId: c.id, choice: `${n}× ${c.name}`, priceDeltaCents: c.priceDeltaCents * n }];
+    }
+    return entries.map(([c, q]) => ({ groupId: g.id, choiceId: c.id, choice: `${q}× ${c.name}`, priceDeltaCents: c.priceDeltaCents * q, quantity: q }));
+  });
+  // Falta escolher: obrigatória sem a conta fechada, ou opcional começada pela metade.
+  const missing = groups.filter((g) => {
+    const t = totalOf(g);
+    return g.required ? t !== qtyOf(g) : t > 0 && t !== qtyOf(g);
+  });
   const price = unitPriceOf({ item, options });
+  const missingLabel = (g: OptionGroup) => {
+    const left = qtyOf(g) - totalOf(g);
+    return qtyOf(g) > 1 && totalOf(g) > 0 ? `${left === 1 ? 'Falta 1' : `Faltam ${left}`} em ${g.name.toLocaleLowerCase('pt-BR')}` : `Escolha ${g.name.toLocaleLowerCase('pt-BR')}`;
+  };
   return (
     <Modal
       title={itemLabel(item)}
@@ -358,42 +408,51 @@ export function OptionChooser({ item, groups, onClose, onAdd }: {
       footer={<>
         <Button onClick={onClose}>Cancelar</Button>
         <Button variant="primary" size="large" disabled={missing.length > 0} icon={<Plus size={18} />} onClick={() => onAdd(options)}>
-          {missing.length ? `Escolha ${missing[0]!.name.toLocaleLowerCase('pt-BR')}` : `Adicionar ${formatBRL(price)}`}
+          {missing.length ? missingLabel(missing[0]!) : `Adicionar ${formatBRL(price)}`}
         </Button>
       </>}
     >
       <div className="option-chooser stack">
         {groups.some((g) => g.half) && <p className="small muted">Meio a meio: cobra o preço da metade mais cara.</p>}
-        {groups.map((g) => (
-          <div key={g.id} className="option-group" role="radiogroup" aria-label={g.name}>
-            <div className="option-group-title">
-              <strong>{g.name}</strong>
-              {qtyOf(g) > 1 && <span className="option-qty">{qtyOf(g)}×</span>}
-              <span className="tiny muted">{g.required ? 'obrigatório' : 'opcional'}</span>
+        {groups.map((g) => {
+          const n = qtyOf(g);
+          const multi = n > 1;
+          const total = totalOf(g);
+          return (
+            <div key={g.id} className="option-group" role={multi ? 'group' : 'radiogroup'} aria-label={g.name}>
+              <div className="option-group-title">
+                <strong>{g.name}</strong>
+                {multi && <span className="option-qty">{total}/{n}</span>}
+                <span className="tiny muted">{multi ? 'toque em outro sabor para misturar' : g.required ? 'obrigatório' : 'opcional'}</span>
+              </div>
+              <div className="option-choices">
+                {g.choices.map((c) => {
+                  const q = picked[g.id]?.[c.id] ?? 0;
+                  const on = q > 0;
+                  return (
+                    <div key={c.id} className="option-choice-wrap">
+                      <button
+                        type="button" role={multi ? undefined : 'radio'} aria-checked={multi ? undefined : on} aria-pressed={multi ? on : undefined}
+                        disabled={c.soldOut && !on}
+                        className={`option-choice ${on ? 'active' : ''}`}
+                        onClick={() => tap(g, c.id)}
+                      >
+                        {on && (multi ? <span className="option-choice-count num">{q}×</span> : <Check size={16} />)}
+                        <span className="option-choice-name">{c.name}</span>
+                        {c.soldOut ? <span className="tiny danger-text">esgotado</span> : g.half ? <span className="option-choice-price num">{formatBRL(c.priceDeltaCents)}</span> : c.priceDeltaCents > 0 ? <span className="option-choice-price num">{item.priceCents > 0 ? '+' : ''}{formatBRL(c.priceDeltaCents * (multi ? Math.max(q, 1) : 1))}{multi && !on ? ' cada' : ''}</span> : null}
+                      </button>
+                      {multi && on && (
+                        <button type="button" className="option-choice-minus" aria-label={`Tirar um ${c.name}`} onClick={() => minus(g, c.id)}>
+                          <Minus size={14} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
-            <div className="option-choices">
-              {g.choices.map((c) => {
-                const on = picked[g.id] === c.id;
-                return (
-                  <button
-                    key={c.id} type="button" role="radio" aria-checked={on} disabled={c.soldOut && !on}
-                    className={`option-choice ${on ? 'active' : ''}`}
-                    onClick={() => setPicked((p) => {
-                      const next = { ...p };
-                      if (on && !g.required) delete next[g.id];
-                      else next[g.id] = c.id;
-                      return next;
-                    })}
-                  >
-                    {on && <Check size={16} />}
-                    <span className="option-choice-name">{c.name}</span>
-                    {c.soldOut ? <span className="tiny danger-text">esgotado</span> : g.half ? <span className="option-choice-price num">{formatBRL(c.priceDeltaCents)}</span> : c.priceDeltaCents > 0 ? <span className="option-choice-price num">{item.priceCents > 0 ? '+' : ''}{formatBRL(c.priceDeltaCents * qtyOf(g))}</span> : null}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </Modal>
   );

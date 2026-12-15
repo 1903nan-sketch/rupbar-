@@ -210,6 +210,38 @@ describe('escolhas no pedido', () => {
     expect(await stockOf(melancia)).toBe(10_000);
     expect(await stockOf(redbull)).toBe(16_000);
     expect(await stockOf(gin.id)).toBe(900_000);
+
+    // Gelos de sabores diferentes no mesmo combo: 3 coco + 2 melancia; energéticos 2 + 2.
+    await owner.ok('POST', '/api/stock/purchases', { items: [{ productId: gin.id, qty: 4_000_000, totalCostCents: 40_000 }] });
+    const split = await owner.ok('POST', '/api/comandas', { cardNumber: 22 });
+    await owner.ok('POST', '/api/orders', {
+      comandaId: split.id, clientRequestId: uuid(),
+      items: [{ presentationId: item.presentationId, quantity: 1, options: [
+        { groupId: ice.id, choiceId: choice(ice.id, 'Coco'), quantity: 3 },
+        { groupId: ice.id, choiceId: choice(ice.id, 'Melancia'), quantity: 2 },
+        { groupId: energy.id, choiceId: choice(energy.id, 'Baly'), quantity: 2 },
+        { groupId: energy.id, choiceId: choice(energy.id, 'Red Bull'), quantity: 2 },
+      ] }],
+    });
+    const sd = await owner.ok('GET', `/api/comandas/${split.id}`);
+    // R$ 150 + 2 × R$ 5 do Red Bull.
+    expect(sd.items[0]).toMatchObject({ options: '3× Coco · 2× Melancia · 2× Baly · 2× Red Bull', unitPriceCents: 16_000 });
+    expect(await stockOf(coco)).toBe(17_000);
+    expect(await stockOf(melancia)).toBe(8_000);
+    expect(await stockOf(baly)).toBe(22_000);
+    expect(await stockOf(redbull)).toBe(14_000);
+
+    // A soma tem de fechar: 3 + 1 gelos num combo de 5 é recusado e nada baixa.
+    const short = await owner.fail('POST', '/api/orders', {
+      comandaId: split.id, clientRequestId: uuid(),
+      items: [{ presentationId: item.presentationId, quantity: 1, options: [
+        { groupId: ice.id, choiceId: choice(ice.id, 'Coco'), quantity: 3 },
+        { groupId: ice.id, choiceId: choice(ice.id, 'Melancia'), quantity: 1 },
+        { groupId: energy.id, choiceId: choice(energy.id, 'Baly') },
+      ] }],
+    });
+    expect(short.status).toBe(400);
+    expect(await stockOf(coco)).toBe(17_000);
   });
 
   it('mesma garrafa: dose pura, dose com energético (só ela pede a escolha) e garrafa fechada baixam do mesmo Jack', async () => {

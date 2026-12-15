@@ -399,8 +399,12 @@ export const comandaEditSchema = z
   })
   .refine((v) => v.customerName.length > 0 || v.cardNumber !== null, { message: 'Informe o nome do cliente ou o número do cartão', path: ['customerName'] });
 
-/** Escolha feita no pedido (ex.: Energético → Red Bull Tropical). */
-export const orderOptionSchema = z.object({ groupId: zUuid, choiceId: zUuid });
+/**
+ * Escolha feita no pedido (ex.: Energético → Red Bull Tropical). Nos combos que pedem
+ * várias unidades (4 gelos), dá para dividir entre opções: 2 de coco + 2 de maracujá,
+ * cada uma com sua `quantity`. Sem `quantity`, a opção leva todas as unidades.
+ */
+export const orderOptionSchema = z.object({ groupId: zUuid, choiceId: zUuid, quantity: z.number().int().min(1).max(50).optional() });
 
 export const orderItemSchema = z.object({
   presentationId: zUuid,

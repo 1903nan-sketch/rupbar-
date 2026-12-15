@@ -326,6 +326,36 @@
   top: 10px;
   right: 10px;
 }
+.option-choice-wrap {
+  position: relative;
+  display: grid;
+}
+.option-choice-wrap:has(.option-choice-minus) .option-choice {
+  padding-right: 84px;
+}
+.option-choice-count {
+  position: absolute;
+  top: 50%;
+  right: 46px;
+  transform: translateY(-50%);
+  font-weight: 800;
+  font-size: 15px;
+}
+.option-choice-minus {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-contrast, #fff) 22%, transparent);
+  color: var(--accent-contrast, #fff);
+  cursor: pointer;
+}
 .option-choice-name {
   min-width: 0;
   line-height: 1.25;

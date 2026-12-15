@@ -386,7 +386,7 @@ export class ComandasService {
    * escolha, todas as obrigatórias respondidas. Devolve o que foi escolhido com
    * o acréscimo e o produto que sai do estoque.
    */
-  private resolveOptions(productId: string, presentationId: string, productName: string, selected: { groupId: string; choiceId: string }[]) {
+  private resolveOptions(productId: string, presentationId: string, productName: string, selected: { groupId: string; choiceId: string; quantity?: number }[]) {
     // As do produto e, depois, as só desta apresentação (a mesma escolha conta uma vez).
     const groups = this.ctx.db.all<{ id: string; name: string; required: number; quantity: number }>(
       `SELECT g.id, g.name, g.required, l.quantity FROM (
@@ -405,18 +405,27 @@ export class ComandasService {
     const chosen: { groupId: string; group: string; choiceId: string; choice: string; quantity: number; priceDeltaCents: number; productId: string | null; qty: number; half?: boolean; free?: boolean }[] = [];
     for (const g of groups) {
       const picks = selected.filter((s) => s.groupId === g.id);
-      if (picks.length > 1) throw badRequest(`Escolha só uma opção em "${g.name}" (${productName}).`, 'OPTION_MULTIPLE');
+      const n = Math.max(1, Number(g.quantity) || 1);
       if (!picks.length) {
         if (g.required) throw badRequest(`Escolha ${g.name.toLocaleLowerCase('pt-BR')} para ${productName}.`, 'OPTION_REQUIRED', { groupId: g.id });
         continue;
       }
-      const c = this.ctx.db.get('SELECT * FROM option_choices WHERE id = ? AND group_id = ? AND active = 1', picks[0]!.choiceId, g.id);
-      if (!c) throw conflict(`Uma opção de ${productName} não está mais disponível. Atualize o cardápio.`, 'OPTION_UNAVAILABLE');
-      const n = Math.max(1, Number(g.quantity) || 1);
-      chosen.push({
-        groupId: g.id, group: g.name, choiceId: String(c.id), choice: n > 1 ? `${n}× ${c.name}` : String(c.name), quantity: n,
-        priceDeltaCents: Number(c.price_delta_cents) * n, productId: (c.ingredient_product_id as string | null) ?? null, qty: Number(c.qty) * n,
-      });
+      if (n === 1 && picks.length > 1) throw badRequest(`Escolha só uma opção em "${g.name}" (${productName}).`, 'OPTION_MULTIPLE');
+      // Combo com várias unidades: pode dividir entre opções (2 coco + 2 maracujá); a soma tem de fechar.
+      const split = new Map<string, number>();
+      for (const p of picks) split.set(p.choiceId, (split.get(p.choiceId) ?? 0) + (picks.length === 1 && p.quantity === undefined ? n : (p.quantity ?? 1)));
+      const total = [...split.values()].reduce((a, q) => a + q, 0);
+      if (total !== n) {
+        throw badRequest(`Em "${g.name}" (${productName}) escolha ${n} no total; foram ${total}.`, 'OPTION_SPLIT', { groupId: g.id, expected: n, got: total });
+      }
+      for (const [choiceId, q] of split) {
+        const c = this.ctx.db.get('SELECT * FROM option_choices WHERE id = ? AND group_id = ? AND active = 1', choiceId, g.id);
+        if (!c) throw conflict(`Uma opção de ${productName} não está mais disponível. Atualize o cardápio.`, 'OPTION_UNAVAILABLE');
+        chosen.push({
+          groupId: g.id, group: g.name, choiceId: String(c.id), choice: n > 1 ? `${q}× ${c.name}` : String(c.name), quantity: q,
+          priceDeltaCents: Number(c.price_delta_cents) * q, productId: (c.ingredient_product_id as string | null) ?? null, qty: Number(c.qty) * q,
+        });
+      }
     }
     return chosen;
   }
