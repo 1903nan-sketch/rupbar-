@@ -4,11 +4,11 @@ import { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  backoffMs, comandaPixTxid, displayName, firstName, PAYMENT_METHODS, pickupCode, presentationSuffix, reportTitle, STATIONS, type FullReport, type PaymentMethod,
+  backoffMs, comandaPixTxid, displayName, firstName, PAYMENT_METHODS, pickupCode, presentationSuffix, reportTitle, STATIONS, type FullReport, type PaymentMethod, type StockDayReport,
   type Station, comandaDisplayNumber,
 } from '@rupbar/core';
 import {
-  renderBillReceipt, renderCashClose, renderOrderTicket, renderPickupTicket, renderReportTicket, renderTestPage, type CodePage, type PaperWidth, type PrintOptions,
+  renderBillReceipt, renderCashClose, renderStockDayTicket, renderOrderTicket, renderPickupTicket, renderReportTicket, renderTestPage, type CodePage, type PaperWidth, type PrintOptions,
 } from '@rupbar/core/escpos';
 import { printerSchema } from '@rupbar/core/schemas';
 import { bool, json, type Row } from '../db/db';
@@ -626,6 +626,26 @@ export class PrintingService {
       this.ctx.emit({ channel: 'system', type: 'print.switches', data: { ...after } });
       return { ...after, discarded };
     });
+  }
+
+  /** No fechamento do caixa: o estoque do período do caixa sai junto, na mesma impressora. */
+  printStockDayForSession(sessionId: string, report: (from: string, to: string, label: string) => StockDayReport) {
+    const s = this.ctx.db.get('SELECT number, opened_at, closed_at, status FROM cash_sessions WHERE id = ?', sessionId);
+    if (!s || s.status !== 'closed' || !s.closed_at) return [];
+    const printers = this.ctx.db.all('SELECT * FROM printers WHERE active = 1 AND print_receipts = 1');
+    if (!printers.length) return [];
+    const r = report(String(s.opened_at), String(s.closed_at), `Caixa nº ${s.number}`);
+    return printers.map((p) => this.enqueue(String(p.id), 'stock_day', `Estoque do caixa ${s.number}`, renderStockDayTicket(r, this.opts(p)), { type: 'stock_day', id: sessionId }, null));
+  }
+
+  /** Estoque do dia (tinha, vendeu, entrou, ficou) na impressora de contas. */
+  printStockDay(actor: Actor, report: StockDayReport) {
+    requirePerm(actor, 'stock.view');
+    const printers = this.ctx.db.all('SELECT * FROM printers WHERE active = 1 AND print_receipts = 1');
+    if (!printers.length) throw badRequest('Nenhuma impressora configurada para contas. Ative "Imprimir contas" em uma impressora.', 'NO_RECEIPT_PRINTER');
+    return this.ctx.tx(() => ({
+      jobs: printers.map((p) => this.enqueue(String(p.id), 'stock_day', `Estoque do dia ${reportTitle(report.de, report.ate)}`, renderStockDayTicket(report, this.opts(p)), { type: 'stock_day', id: report.from }, actor.userId)),
+    }));
   }
 
   /** Venda do dia (ou período) na impressora de contas do caixa. */

@@ -1,4 +1,4 @@
-import { addDays, barDay, paymentLabel, reportFileName, reportTitle, reportTotals, reportWindow, reportWindowLabel, type FullReport } from '@rupbar/core';
+import { addDays, barDay, paymentLabel, reportFileName, reportTitle, reportTotals, reportWindow, reportWindowLabel, stockQtyLabel, type FullReport, type StockDayReport, type StockDayRow } from '@rupbar/core';
 import { BarChart3, ChevronLeft, ChevronRight, FileDown, Printer } from 'lucide-react';
 import { useState } from 'react';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, PageHeader, Segmented, Stat, Tabs, useToast } from '../components/ui';
@@ -8,7 +8,7 @@ import { useLoad } from '../lib/hooks';
 import { useSession } from '../lib/session';
 import type { Product } from './Products';
 
-type Tab = 'vendas' | 'produtos' | 'operacional' | 'perdas' | 'caixas' | 'auditoria';
+type Tab = 'vendas' | 'estoque' | 'produtos' | 'operacional' | 'perdas' | 'caixas' | 'auditoria';
 type Mode = 'dia' | 'periodo';
 
 export function ReportsPage() {
@@ -50,6 +50,7 @@ export function ReportsPage() {
       </div>
       <Tabs value={tab} onChange={setTab} options={[
         { value: 'vendas', label: mode === 'dia' ? 'Venda do dia' : 'Vendas', hidden: !fin },
+        { value: 'estoque', label: 'Estoque do dia', hidden: !can('stock.view') },
         { value: 'produtos', label: 'Comparar produtos', hidden: !fin },
         { value: 'operacional', label: 'Operacional' },
         { value: 'perdas', label: 'Perdas', hidden: !can('losses.view') },
@@ -57,6 +58,7 @@ export function ReportsPage() {
         { value: 'auditoria', label: 'Auditoria', hidden: !can('audit.view') },
       ]} />
       {tab === 'vendas' && <FullReportView de={de} ate={ate} />}
+      {tab === 'estoque' && <StockDay de={de} ate={ate} />}
       {tab === 'produtos' && <Compare from={w.from} to={w.to} />}
       {tab === 'operacional' && <Operational from={w.from} to={w.to} />}
       {tab === 'perdas' && <LossesReport from={w.from} to={w.to} />}
@@ -280,6 +282,67 @@ function LossesReport({ from, to }: { from: string; to: string }) {
           ))}
         </tbody></table></div>
       </Card>
+    </div>
+  );
+}
+
+/** Estoque do dia: tinha → vendeu / entrou / perdeu → ficou, por produto. */
+function StockDay({ de, ate }: { de: string; ate: string }) {
+  const toast = useToast();
+  const [printing, setPrinting] = useState(false);
+  const [search, setSearch] = useState('');
+  const { data, error } = useLoad(() => api.get<StockDayReport>(`/api/reports/stock-day${qs({ de, ate })}`), [de, ate]);
+  if (error) return <ErrorBox error={error} />;
+  if (!data) return <Loading />;
+  const print = async () => {
+    setPrinting(true);
+    try {
+      await api.post('/api/reports/stock-day/print', { de, ate });
+      toast.success('Enviado para a impressora do caixa');
+    } catch (e) {
+      toast.error(e);
+    } finally {
+      setPrinting(false);
+    }
+  };
+  const term = search.trim().toLocaleLowerCase('pt-BR');
+  const rows = term ? data.rows.filter((r) => `${r.name} ${r.category}`.toLocaleLowerCase('pt-BR').includes(term)) : data.rows;
+  const q = (r: StockDayRow, n: number, sign = '') => (n ? `${sign}${stockQtyLabel(n, r.measure)}` : '—');
+  return (
+    <div className="stack">
+      <Card>
+        <div className="row wrap" style={{ gap: 12 }}>
+          <p className="grow small muted" style={{ margin: 0 }}>
+            Para cada produto que mexeu: quanto <strong>tinha</strong> no começo, quanto <strong>vendeu</strong>, o que <strong>entrou</strong>, as perdas e quanto <strong>ficou</strong>.
+            A conta sempre fecha com o saldo do sistema. Também sai impresso sozinho ao fechar o caixa.
+          </p>
+          <Button variant="primary" icon={<Printer size={16} />} loading={printing} onClick={() => void print()}>Imprimir no caixa</Button>
+        </div>
+      </Card>
+      {!data.rows.length ? (
+        <Card><Empty icon={<BarChart3 size={36} />} title="Nenhum produto com estoque mexeu neste período" /></Card>
+      ) : (
+        <Card flush title={`${data.rows.length} produto(s)`} actions={<Input aria-label="Buscar produto" placeholder="Buscar produto" value={search} onChange={(e) => setSearch(e.target.value)} style={{ maxWidth: 220 }} />}>
+          <div className="table-wrap"><table className="table"><thead><tr>
+            <th>Produto</th><th className="right">Tinha</th><th className="right">Vendeu</th><th className="right">Entrou</th><th className="right">Perdas</th><th className="right">Ajustes</th><th className="right">Ficou</th>
+          </tr></thead><tbody>
+            {rows.map((r) => {
+              const low = r.closing < 0 || (r.minStock > 0 && r.closing <= r.minStock);
+              return (
+                <tr key={r.productId}>
+                  <td><strong>{r.name}</strong><div className="tiny muted">{r.category}</div></td>
+                  <td className="right num">{stockQtyLabel(r.opening, r.measure)}</td>
+                  <td className="right num">{q(r, r.sold, '−')}</td>
+                  <td className="right num">{q(r, r.entries, r.entries > 0 ? '+' : '')}</td>
+                  <td className="right num">{q(r, r.losses, '−')}</td>
+                  <td className="right num">{q(r, r.adjustments, r.adjustments > 0 ? '+' : '')}</td>
+                  <td className="right num strong">{stockQtyLabel(r.closing, r.measure)} {low && <Badge color={r.closing < 0 ? 'red' : 'orange'}>{r.closing < 0 ? 'negativo' : 'baixo'}</Badge>}</td>
+                </tr>
+              );
+            })}
+          </tbody></table></div>
+        </Card>
+      )}
     </div>
   );
 }

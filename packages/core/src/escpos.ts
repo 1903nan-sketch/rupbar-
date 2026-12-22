@@ -8,7 +8,7 @@
  */
 
 import { formatBRL } from './money';
-import { paymentLabel, reportTitle, reportTotals, reportWindowLabel, type FullReport } from './report';
+import { paymentLabel, reportTitle, reportTotals, reportWindowLabel, stockQtyLabel, type FullReport, type StockDayReport } from './report';
 
 export type PaperWidth = 58 | 80;
 export type CodePage = 'cp850' | 'cp860' | 'ascii';
@@ -542,6 +542,36 @@ export function renderReportTicket(r: FullReport, opts: PrintOptions): Uint8Arra
   }
   p.separator();
   p.align('center').line(`Impresso em ${fmtDateTime(new Date(r.generatedAt))}`).line('RupBar by Ruptix');
+  return p.cut().build();
+}
+
+/** Estoque do dia: tinha → vendeu / entrou / perdeu → ficou, produto por produto. */
+export function renderStockDayTicket(r: StockDayReport, opts: PrintOptions): Uint8Array {
+  const p = new EscPosBuilder(opts.paper, opts.codepage);
+  p.align('center').bold(true).wrapped(r.barName).line('ESTOQUE DO DIA').bold(false);
+  if (r.label) p.wrapped(r.label);
+  p.wrapped(reportTitle(r.de, r.ate));
+  p.wrapped(`${fmtDateTime(new Date(r.from))} até ${fmtDateTime(new Date(r.to))}`);
+  p.align('left').separator('=');
+  if (!r.rows.length) p.line('Nenhum produto com estoque mexeu no período.');
+  let category = '';
+  for (const x of r.rows) {
+    if (x.category !== category) {
+      category = x.category;
+      p.bold(true).line(category.toUpperCase()).bold(false);
+    }
+    const q = (n: number) => stockQtyLabel(n, x.measure);
+    p.bold(true).wrapped(x.name).bold(false);
+    p.pair('  Tinha', q(x.opening));
+    if (x.sold) p.pair('  Vendeu', '-' + q(x.sold));
+    if (x.entries) p.pair('  Entrou', (x.entries > 0 ? '+' : '') + q(x.entries));
+    if (x.losses) p.pair('  Perdas', '-' + q(x.losses));
+    if (x.adjustments) p.pair('  Ajustes', (x.adjustments > 0 ? '+' : '') + q(x.adjustments));
+    const low = x.closing < 0 ? ' (NEGATIVO)' : x.minStock > 0 && x.closing <= x.minStock ? ' (BAIXO)' : '';
+    p.bold(true).pair(`  FICOU${low}`, q(x.closing)).bold(false);
+  }
+  p.separator();
+  p.align('center').line('Confira com a contagem da prateleira.').line(`Impresso em ${fmtDateTime(new Date(r.generatedAt))}`).line('RupBar by Ruptix');
   return p.cut().build();
 }
 

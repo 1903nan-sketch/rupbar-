@@ -453,6 +453,8 @@ export function registerRoutes(app: FastifyInstance, s: Services, hub: { count()
   r('GET', '/api/reports/operational', (req, a) => s.reports.operational(a, q(req)));
   r('GET', '/api/reports/losses', (req, a) => s.reports.losses(a, q(req)));
   r('POST', '/api/reports/compare', (req, a) => s.reports.compareProducts(a, req.body));
+  r('GET', '/api/reports/stock-day', (req, a) => s.reports.stockDay(a, q(req) as Record<string, string>));
+  r('POST', '/api/reports/stock-day/print', (req, a) => s.printing.printStockDay(a, s.reports.stockDay(a, (req.body ?? {}) as Record<string, string>)));
   r('GET', '/api/reports/stock-by-category', (_req, a) => s.reports.stockByCategory(a));
   r('GET', '/api/audit', (req, a) => s.reports.audit(a, { entity: q(req).entity, entityId: q(req).entityId, action: q(req).action }));
 

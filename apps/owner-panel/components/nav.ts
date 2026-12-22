@@ -1,4 +1,4 @@
-import { BarChart3, Boxes, ClipboardList, Cloud, FileBarChart, LayoutDashboard, PackageMinus, Tags, Trash2, Users, Wallet, type LucideIcon } from 'lucide-react';
+import { BarChart3, Boxes, ClipboardCheck, ClipboardList, Cloud, FileBarChart, LayoutDashboard, PackageMinus, Tags, Trash2, Users, Wallet, type LucideIcon } from 'lucide-react';
 
 export interface NavItem {
   href: string;
@@ -14,6 +14,7 @@ export const NAV: NavItem[] = [
   { href: '/relatorios', label: 'Relatórios e PDF', short: 'Relatórios', icon: FileBarChart, primary: true },
   { href: '/comandas', label: 'Comandas', short: 'Comandas', icon: ClipboardList, primary: true },
   { href: '/estoque', label: 'Estoque', short: 'Estoque', icon: Boxes, primary: true },
+  { href: '/estoque-do-dia', label: 'Estoque do dia', short: 'Estoque do dia', icon: ClipboardCheck },
   { href: '/vendas', label: 'Vendas (gráficos)', short: 'Vendas', icon: BarChart3 },
   { href: '/produtos', label: 'Produtos', short: 'Produtos', icon: Tags },
   { href: '/perdas', label: 'Perdas', short: 'Perdas', icon: PackageMinus },

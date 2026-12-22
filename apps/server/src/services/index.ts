@@ -112,6 +112,12 @@ export function createServices(opts: CreateOptions) {
   };
   cash.onSessionClosed = (sessionId) => {
     printing.printCashClose(sessionId, null);
+    // Junto do fechamento sai o estoque do período do caixa: tinha, vendeu, entrou, ficou.
+    try {
+      printing.printStockDayForSession(sessionId, (from, to, label) => reports.stockDay(auth.ownerActor('Fechamento do caixa'), { from, to, label }));
+    } catch (err) {
+      ctx.log.warn('estoque do caixa não impresso', { error: err instanceof Error ? err.message : String(err) });
+    }
     notifications.enqueueCashClosed(sessionId);
   };
   sales.onCompleted = ({ comandaId, orderId, printReceipt }, actor) => {

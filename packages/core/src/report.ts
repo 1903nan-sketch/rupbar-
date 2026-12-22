@@ -140,3 +140,43 @@ export function reportTotals(r: FullReport) {
 export function reportFileName(de: string, ate: string, ext = 'pdf'): string {
   return de === ate ? `vendas-${de}.${ext}` : `vendas-${de}-a-${ate}.${ext}`;
 }
+
+/**
+ * Estoque do dia: para cada produto com estoque controlado que mexeu no período,
+ * quanto tinha no começo, o que entrou, o que saiu (vendas, perdas), os ajustes e
+ * quanto ficou. A conta sempre fecha: inicial + entradas − vendas − perdas ± ajustes = final.
+ * Quantidades em milésimos da unidade-base (1 lata = 1.000; 1 L = 1.000.000).
+ */
+export interface StockDayRow {
+  productId: string;
+  name: string;
+  category: string;
+  measure: 'unit' | 'volume' | 'mass';
+  opening: number;
+  entries: number;
+  sold: number;
+  losses: number;
+  adjustments: number;
+  closing: number;
+  minStock: number;
+}
+export interface StockDayReport {
+  barName: string;
+  de: string;
+  ate: string;
+  from: string;
+  to: string;
+  /** Título curto (ex.: "Caixa nº 52" quando sai no fechamento). */
+  label?: string;
+  rows: StockDayRow[];
+  generatedAt: string;
+}
+
+/** Quantidade curta para relatório: latas e unidades sem "un"; ml/g/L/kg com a unidade. */
+export function stockQtyLabel(qty: number, measure: StockDayRow['measure']): string {
+  const base = qty / 1000;
+  const nf = (d: number) => new Intl.NumberFormat('pt-BR', { maximumFractionDigits: d });
+  if (measure === 'volume') return Math.abs(base) >= 1000 ? `${nf(2).format(base / 1000)} L` : `${nf(0).format(base)} ml`;
+  if (measure === 'mass') return Math.abs(base) >= 1000 ? `${nf(2).format(base / 1000)} kg` : `${nf(0).format(base)} g`;
+  return nf(2).format(base);
+}

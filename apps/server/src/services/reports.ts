@@ -1,4 +1,4 @@
-import { comandaLabel, isValidDay, LOSS_REASONS, reportWindow, type FullReport, type LossReason } from '@rupbar/core';
+import { comandaLabel, isValidDay, LOSS_REASONS, reportWindow, type FullReport, type LossReason, type StockDayReport, type StockDayRow } from '@rupbar/core';
 import { z } from 'zod';
 import { badRequest } from '../lib/errors';
 import { businessDay } from '../lib/time';
@@ -345,6 +345,52 @@ export class ReportsService {
     const total = byProduct.reduce((a, r) => a + Number(r.cost_cents), 0);
     const strip = <T extends Record<string, unknown>>(rows: T[]) => (showCost ? rows : rows.map((r) => ({ ...r, cost_cents: null })));
     return { totalCostCents: showCost ? total : null, byProduct: strip(byProduct), byCategory: strip(byCategory), byReason: strip(byReason) };
+  }
+
+  /**
+   * Estoque do dia (ou de um período/caixa): por produto controlado que mexeu,
+   * quanto tinha, vendeu, entrou, perdeu e ficou. Calculado das movimentações
+   * (que são imutáveis), então bate com o saldo do sistema.
+   */
+  stockDay(actor: Actor, raw: { de?: string; ate?: string; from?: string; to?: string; label?: string }): StockDayReport {
+    requirePerm(actor, 'stock.view');
+    let de: string; let ate: string; let from: string; let to: string;
+    if (raw.from && raw.to) {
+      ({ from, to } = period({ from: raw.from, to: raw.to }));
+      de = businessDay(new Date(from)); ate = businessDay(new Date(Math.max(Date.parse(from), Date.parse(to) - 1)));
+    } else {
+      const day = raw.de && isValidDay(raw.de) ? raw.de : businessDay(this.ctx.clock.now());
+      const w = reportWindow(day, raw.ate && isValidDay(raw.ate) ? raw.ate : day);
+      ({ de, ate, from, to } = w);
+    }
+    const sum = (types: string[]) => `COALESCE(SUM(CASE WHEN m.created_at >= @from AND m.created_at < @to AND m.type IN (${types.map((t) => `'${t}'`).join(',')}) THEN m.delta END), 0)`;
+    const sql =
+      `SELECT p.id, p.name, p.measure, p.min_stock, p.stock_qty, c.name AS category, c.sort_order,
+              COALESCE(SUM(CASE WHEN m.created_at >= @from THEN m.delta END), 0) AS after_from,
+              COALESCE(SUM(CASE WHEN m.created_at >= @to THEN m.delta END), 0) AS after_to,
+              SUM(CASE WHEN m.created_at >= @from AND m.created_at < @to THEN 1 ELSE 0 END) AS moves,
+              ${sum(['purchase', 'initial', 'purchase_cancel'])} AS entries,
+              ${sum(['sale', 'sale_reversal', 'hookah', 'hookah_reversal'])} AS sold,
+              ${sum(['loss', 'loss_reversal'])} AS losses,
+              ${sum(['adjustment', 'inventory', 'correction'])} AS adjustments
+       FROM products p JOIN categories c ON c.id = p.category_id
+       LEFT JOIN stock_movements m ON m.product_id = p.id AND m.created_at >= @from
+       WHERE p.stock_tracked = 1
+       GROUP BY p.id HAVING moves > 0
+       ORDER BY c.sort_order, c.name, p.name COLLATE NOCASE`;
+    // Parâmetros na ordem em que @from/@to aparecem.
+    const params = [...sql.matchAll(/@(from|to)\b/g)].map((m) => (m[1] === 'from' ? from : to));
+    const rows = this.ctx.db.all(sql.replace(/@(from|to)\b/g, '?'), ...params);
+    const out: StockDayRow[] = rows.map((r) => {
+      const closing = Number(r.stock_qty) - Number(r.after_to);
+      return {
+        productId: String(r.id), name: String(r.name), category: String(r.category), measure: r.measure as StockDayRow['measure'],
+        opening: Number(r.stock_qty) - Number(r.after_from),
+        entries: Number(r.entries), sold: -Number(r.sold), losses: -Number(r.losses), adjustments: Number(r.adjustments),
+        closing, minStock: Number(r.min_stock),
+      };
+    });
+    return { barName: String(this.ctx.db.value('SELECT trade_name FROM establishment LIMIT 1') ?? 'RupBar'), de, ate, from, to, label: raw.label, rows: out, generatedAt: this.ctx.nowIso() };
   }
 
   /** Estoque por categoria: quantidade de itens, abaixo do mínimo e valor de custo. */
