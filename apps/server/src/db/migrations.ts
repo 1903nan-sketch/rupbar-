@@ -750,6 +750,46 @@ ALTER TABLE orders ADD COLUMN picked_up_by TEXT;
 `;
 
 /** Com uma impressora só, ela passa a ser a do caixa: tudo sai nela. */
+/**
+ * Combos antigos: a escolha de energético/gelo era "1 opção que baixa 4 latas"
+ * (Red Bull Tradicional = 4 latas). Vira "4 unidades, cada uma de um sabor":
+ * a opção baixa 1 lata e o combo pede 4 — assim dá para misturar (2× + 2×).
+ * Só mexe em escolhas onde TODAS as opções baixam a mesma quantidade (2 a 4) de
+ * produtos por unidade, com acréscimo divisível, ligadas sempre com quantidade 1.
+ * Baldes de cerveja ficam como estão.
+ */
+export function convertComboChoices(db: Db): number {
+  const now = new Date().toISOString();
+  const groups = db.all<{ id: string; name: string }>('SELECT id, name FROM option_groups');
+  let converted = 0;
+  for (const g of groups) {
+    if (/balde|cerveja/i.test(g.name)) continue;
+    const choices = db.all<{ id: string; qty: number; price: number; measure: string | null }>(
+      `SELECT c.id, c.qty, c.price_delta_cents AS price, p.measure FROM option_choices c
+       LEFT JOIN products p ON p.id = c.ingredient_product_id WHERE c.group_id = ? AND c.active = 1`,
+      g.id,
+    );
+    if (!choices.length || choices.some((c) => c.measure !== 'unit')) continue;
+    const n = choices[0]!.qty / 1000;
+    if (![2, 3, 4].includes(n) || choices.some((c) => c.qty !== choices[0]!.qty || c.price % n !== 0)) continue;
+    const linked = Number(db.value(
+      `SELECT (SELECT COUNT(*) FROM product_option_groups WHERE group_id = ?) + (SELECT COUNT(*) FROM presentation_option_groups WHERE group_id = ?)`, g.id, g.id,
+    ));
+    const already = Number(db.value(
+      `SELECT (SELECT COUNT(*) FROM product_option_groups WHERE group_id = ? AND quantity <> 1) + (SELECT COUNT(*) FROM presentation_option_groups WHERE group_id = ? AND quantity <> 1)`, g.id, g.id,
+    ));
+    if (!linked || already) continue;
+    for (const c of choices) {
+      db.run('UPDATE option_choices SET qty = ?, price_delta_cents = ?, version = version + 1, updated_at = ? WHERE id = ?', 1000, c.price / n, now, c.id);
+    }
+    db.run('UPDATE product_option_groups SET quantity = ? WHERE group_id = ?', n, g.id);
+    db.run('UPDATE presentation_option_groups SET quantity = ? WHERE group_id = ?', n, g.id);
+    db.run('UPDATE option_groups SET version = version + 1, updated_at = ? WHERE id = ?', now, g.id);
+    converted++;
+  }
+  return converted;
+}
+
 function singlePrinterIsCashier(db: Db) {
   const active = db.all<{ id: string }>('SELECT id FROM printers WHERE active = 1');
   if (active.length === 1) db.run('UPDATE printers SET cashier = 1, print_receipts = 1 WHERE id = ?', active[0]!.id);
@@ -937,6 +977,7 @@ export const MIGRATIONS: Migration[] = [
   { id: 13, name: 'consumo de funcionário e excluir produto', sql: M013 },
   { id: 14, name: 'desconto só do proprietário e pedidos de desconto', sql: M014 },
   { id: 15, name: 'senha da lixeira (apagar item pelo painel)', sql: M015 },
+  { id: 16, name: 'combos: energético e gelo por unidade (misturar sabores)', sql: 'SELECT 1;', run: (db) => void convertComboChoices(db) },
 ];
 
 /** Gera gatilhos que alimentam a outbox enquanto a sincronização estiver ativa. */
