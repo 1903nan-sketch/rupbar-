@@ -219,7 +219,7 @@ try {
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(out, '04a-escolhas-do-drink.png') });
   await page.getByRole('button', { name: /Adicionar R\$\s22,00/ }).click();
-  await quick.locator('.cart-line', { hasText: 'Red Bull Tropical · Gelo de coco' }).waitFor();
+  await quick.locator('.cart-line').filter({ has: page.getByLabel('Red Bull Tropical · Gelo de coco', { exact: true }) }).waitFor();
   await quick.getByPlaceholder('Ex.: Juliana').fill('Juliana Prado');
   await quick.getByRole('radio', { name: 'Débito' }).click();
   await quick.getByRole('button', { name: /Finalizar/ }).click();

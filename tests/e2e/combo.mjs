@@ -70,7 +70,7 @@ try {
   await page.screenshot({ path: join(out, '02-falta-um.png') });
   await flavor('Coco').click();
   await page.getByRole('button', { name: /Adicionar R\$\s150,00/ }).click();
-  await quick.locator('.cart-line', { hasText: '3× Coco · 1× Maracujá' }).waitFor();
+  await quick.locator('.cart-line').filter({ has: page.getByLabel('3× Coco · 1× Maracujá', { exact: true }) }).waitFor();
   await quick.getByPlaceholder('Ex.: Juliana').fill('Juliana');
   await quick.getByRole('radio', { name: 'Pix' }).click();
   await quick.getByRole('button', { name: /Finalizar/ }).click();

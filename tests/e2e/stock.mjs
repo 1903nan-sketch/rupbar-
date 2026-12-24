@@ -269,7 +269,7 @@ try {
   await modal.getByText('Toque na 2ª metade', { exact: false }).waitFor();
   await page.screenshot({ path: join(out, '07c-meio-a-meio-na-hora.png') });
   await modal.getByRole('button', { name: /Adicionar Porção batata/ }).click();
-  await page.locator('.cart-line', { hasText: '½ Porção polenta · ½ Porção batata' }).getByText('R$ 35,00').waitFor();
+  await page.locator('.cart-line').filter({ has: page.getByLabel('½ Porção polenta · ½ Porção batata', { exact: true }) }).getByText('R$ 35,00').waitFor();
   await page.screenshot({ path: join(out, '07d-meio-a-meio-no-carrinho.png') });
   await page.locator('.cart-line').getByRole('button', { name: 'Remover' }).click();
   await page.keyboard.press('Escape');

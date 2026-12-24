@@ -32,6 +32,7 @@ export const SYNC_ENTITIES = [
   'user',
   'purchase',
   'discount_request',
+  'option_group',
 ] as const;
 export type SyncEntity = (typeof SYNC_ENTITIES)[number];
 

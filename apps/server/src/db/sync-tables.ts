@@ -31,14 +31,36 @@ export const SYNCED_TABLES: SyncedTable[] = [
   },
   { table: 'categories', entity: 'category', serialize: asIs },
   { table: 'suppliers', entity: 'supplier', serialize: asIs },
-  { table: 'products', entity: 'product', serialize: asIs, hidden: (row) => !!row.deleted_at },
+  {
+    table: 'products',
+    entity: 'product',
+    // Escolhas do produto (energético, gelo…) e quantas unidades o combo pede: o painel monta a mesma escolha do PC.
+    serialize: (db, row) => ({
+      ...row,
+      option_groups: db.all('SELECT group_id, quantity FROM product_option_groups WHERE product_id = ? ORDER BY sort_order', row.id as string),
+    }),
+    hidden: (row) => !!row.deleted_at,
+  },
   {
     table: 'presentations',
     entity: 'presentation',
     serialize: (db, row) => ({
       ...row,
       components: db.all('SELECT ingredient_product_id AS product_id, qty FROM presentation_components WHERE presentation_id = ?', row.id as string),
+      option_groups: db.all('SELECT group_id, quantity FROM presentation_option_groups WHERE presentation_id = ? ORDER BY sort_order', row.id as string),
     }),
+  },
+  {
+    table: 'option_groups',
+    entity: 'option_group',
+    serialize: (db, row) => ({
+      ...row,
+      choices: db.all(
+        'SELECT id, name, price_delta_cents, ingredient_product_id AS product_id, qty, sort_order, active FROM option_choices WHERE group_id = ? ORDER BY sort_order, name',
+        row.id as string,
+      ),
+    }),
+    since: 17,
   },
   { table: 'stock_movements', entity: 'stock_movement', serialize: asIs },
   { table: 'stock_alerts', entity: 'stock_alert', serialize: asIs },

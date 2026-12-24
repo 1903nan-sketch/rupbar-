@@ -410,7 +410,7 @@ export const orderItemSchema = z.object({
   presentationId: zUuid,
   quantity: z.number().int().min(1).max(99),
   notes: optionalText(140),
-  options: z.array(orderOptionSchema).max(10).default([]),
+  options: z.array(orderOptionSchema).max(20).default([]),
   /** Meio a meio: as duas metades escolhidas (apresentações). */
   halves: z.array(zUuid).max(2).default([]),
 });
@@ -803,7 +803,11 @@ export const remoteComandaOpenSchema = z.object({
 });
 export const remoteOrderSchema = z.object({
   comandaId: zUuid,
-  items: z.array(z.object({ presentationId: zUuid, quantity: z.number().int().min(1).max(99), notes: optionalText(140) })).min(1).max(30),
+  items: z.array(z.object({
+    presentationId: zUuid, quantity: z.number().int().min(1).max(99), notes: optionalText(140),
+    // Combo pelo painel: energético/gelo escolhidos (o PC confere tudo de novo).
+    options: z.array(orderOptionSchema).max(20).default([]),
+  })).min(1).max(30),
 });
 export const remoteItemCancelSchema = z.object({
   itemId: zUuid,

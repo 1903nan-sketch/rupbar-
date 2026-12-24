@@ -466,17 +466,22 @@ export function CartLines({ cart, empty = 'Toque nos produtos para adicionar.' }
     <div className="cart-lines">
       {cart.lines.map((l) => (
         <div key={l.key} className="cart-line pop-in">
-          <div className="row">
+          <div className="cart-line-head">
+            <span className="cart-line-name" title={itemLabel(l.item)}>{itemLabel(l.item)}</span>
+            <span className="num strong">{formatBRL(l.quantity * unitPriceOf(l))}</span>
+          </div>
+          {l.options.length > 0 && (
+            <div className="cart-line-options" aria-label={optionsLabel(l.options)}>
+              {l.options.map((o, i) => <span key={`${o.choiceId}-${i}`} className="cart-option-chip">{o.choice}</span>)}
+            </div>
+          )}
+          <div className="row cart-line-actions">
             <div className="stepper small">
               <button type="button" aria-label="Menos" onClick={() => cart.changeLine(l.key, -1)}><Minus size={14} /></button>
               <span>{l.quantity}</span>
               <button type="button" aria-label="Mais" onClick={() => cart.add(l.item, 1, l.options)}><Plus size={14} /></button>
             </div>
-            <span className="grow" style={{ minWidth: 0 }}>
-              <span className="ellipsis" style={{ display: 'block' }}>{itemLabel(l.item)}</span>
-              {l.options.length > 0 && <span className="cart-line-options">{optionsLabel(l.options)}</span>}
-            </span>
-            <span className="num strong">{formatBRL(l.quantity * unitPriceOf(l))}</span>
+            <span className="grow" />
             <Button size="small" variant="plain" icon={<StickyNote size={15} />} aria-label="Observação" onClick={() => setNoteFor(noteFor === l.key ? null : l.key)} />
             <Button size="small" variant="plain" icon={<Trash2 size={15} />} aria-label="Remover" onClick={() => cart.changeLine(l.key, -l.quantity)} />
           </div>

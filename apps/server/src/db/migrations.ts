@@ -790,6 +790,18 @@ export function convertComboChoices(db: Db): number {
   return converted;
 }
 
+/**
+ * O painel passa a receber as escolhas: reenvia grupos, produtos e apresentações
+ * (agora com os vínculos e a quantidade de cada combo).
+ */
+function sendChoicesToCloud(db: Db) {
+  if (db.value("SELECT value FROM meta WHERE key = 'sync_enabled'") !== '1') return;
+  const now = new Date().toISOString();
+  db.run("INSERT INTO sync_outbox (entity, entity_id, created_at) SELECT 'option_group', id, ? FROM option_groups", now);
+  db.run("INSERT INTO sync_outbox (entity, entity_id, created_at) SELECT 'product', id, ? FROM products WHERE deleted_at IS NULL", now);
+  db.run("INSERT INTO sync_outbox (entity, entity_id, created_at) SELECT 'presentation', id, ? FROM presentations", now);
+}
+
 function singlePrinterIsCashier(db: Db) {
   const active = db.all<{ id: string }>('SELECT id FROM printers WHERE active = 1');
   if (active.length === 1) db.run('UPDATE printers SET cashier = 1, print_receipts = 1 WHERE id = ?', active[0]!.id);
@@ -978,6 +990,7 @@ export const MIGRATIONS: Migration[] = [
   { id: 14, name: 'desconto só do proprietário e pedidos de desconto', sql: M014 },
   { id: 15, name: 'senha da lixeira (apagar item pelo painel)', sql: M015 },
   { id: 16, name: 'combos: energético e gelo por unidade (misturar sabores)', sql: 'SELECT 1;', run: (db) => void convertComboChoices(db) },
+  { id: 17, name: 'escolhas dos combos no painel online', sql: syncTriggersSql((t) => t.since === 17), run: sendChoicesToCloud },
 ];
 
 /** Gera gatilhos que alimentam a outbox enquanto a sincronização estiver ativa. */

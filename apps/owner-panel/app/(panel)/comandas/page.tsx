@@ -106,19 +106,33 @@ export default async function Comandas({ searchParams }: { searchParams: Promise
   // Itens à venda para lançar na comanda aberta (nome, apresentação e preço).
   let saleOptions: SaleOption[] = [];
   if (sel && sel.status === 'open' && sel.kind !== 'quick') {
-    const [{ data: pres }, { data: prods }, { data: cats }] = await Promise.all([
-      sb.from('v_presentations').select('id, product_id, name, price_cents, sort_order').eq('establishment_id', est.id).eq('active', true).eq('menu_visible', true),
-      sb.from('v_products').select('id, name, category_id').eq('establishment_id', est.id).eq('active', true),
+    const [{ data: pres }, { data: prods }, { data: cats }, { data: ogs }] = await Promise.all([
+      sb.from('v_presentations').select('id, product_id, name, price_cents, sort_order, option_groups').eq('establishment_id', est.id).eq('active', true).eq('menu_visible', true),
+      sb.from('v_products').select('id, name, category_id, option_groups').eq('establishment_id', est.id).eq('active', true),
       sb.from('v_categories').select('id, name').eq('establishment_id', est.id),
+      sb.from('v_option_groups').select('id, name, active, choices').eq('establishment_id', est.id).eq('active', true),
     ]);
-    const prod = new Map((prods ?? []).map((x) => [x.id as string, x as { name: string; category_id: string }]));
+    type Link = { group_id: string; quantity: number };
+    type Choice = { id: string; name: string; price_delta_cents: number; active: number; sort_order: number };
+    const prod = new Map((prods ?? []).map((x) => [x.id as string, x as { name: string; category_id: string; option_groups: Link[] | null }]));
     const cat = new Map((cats ?? []).map((x) => [x.id as string, x.name as string]));
+    // Grupos com ao menos uma opção ativa (como o cardápio do PC).
+    const groupById = new Map((ogs ?? []).flatMap((g) => {
+      const choices = ((g.choices as Choice[] | null) ?? []).filter((c) => Number(c.active ?? 1) === 1)
+        .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || String(a.name).localeCompare(String(b.name), 'pt-BR'))
+        .map((c) => ({ id: c.id, name: String(c.name), priceDeltaCents: Number(c.price_delta_cents ?? 0) }));
+      return choices.length ? [[g.id as string, { id: g.id as string, name: String(g.name), choices }]] as const : [];
+    }));
     saleOptions = (pres ?? []).flatMap((x) => {
       const pr = prod.get(x.product_id as string);
       if (!pr) return [];
       const pn = String(x.name);
       const name = pn === 'Unidade' || pn.toLocaleLowerCase('pt-BR') === pr.name.toLocaleLowerCase('pt-BR') ? pr.name : `${pr.name} · ${pn}`;
-      return [{ presentationId: x.id as string, name, category: cat.get(pr.category_id) ?? '', priceCents: Number(x.price_cents) }];
+      // As do produto valem para todas as apresentações; depois vêm as só desta.
+      const links = [...(pr.option_groups ?? []), ...((x.option_groups as Link[] | null) ?? [])]
+        .filter((l, i, all) => groupById.has(l.group_id) && all.findIndex((y) => y.group_id === l.group_id) === i);
+      const groups = links.map((l) => ({ ...groupById.get(l.group_id)!, quantity: Math.max(1, Number(l.quantity) || 1) }));
+      return [{ presentationId: x.id as string, name, category: cat.get(pr.category_id) ?? '', priceCents: Number(x.price_cents), groups }];
     }).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
   }
 

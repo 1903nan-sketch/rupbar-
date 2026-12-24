@@ -50,16 +50,22 @@ export async function launchItems(_prev: ActionState | null, form: FormData): Pr
   const comandaId = String(form.get('comandaId') ?? '');
   const comandaLabel = String(form.get('comandaLabel') ?? '').slice(0, 40);
   if (!UUID.test(comandaId)) return { ok: false, message: 'Comanda inválida.' };
-  let items: { presentationId: string; quantity: number; name?: string }[] = [];
+  type Opt = { groupId: string; choiceId: string; quantity: number };
+  let items: { presentationId: string; quantity: number; name?: string; options?: Opt[] }[] = [];
   try {
     items = JSON.parse(String(form.get('items') ?? '[]'));
   } catch {
     return { ok: false, message: 'Itens inválidos.' };
   }
+  if (!Array.isArray(items)) return { ok: false, message: 'Itens inválidos.' };
   items = items.filter((i) => UUID.test(i.presentationId) && Number.isInteger(i.quantity) && i.quantity >= 1 && i.quantity <= 99).slice(0, 30);
   if (!items.length) return { ok: false, message: 'Escolha ao menos um item.' };
-  const label = `${comandaLabel}: ${items.map((i) => `${i.quantity}× ${String(i.name ?? 'item').slice(0, 40)}`).join(', ')}`.slice(0, 300);
-  return send('order.create', { comandaId, items: items.map((i) => ({ presentationId: i.presentationId, quantity: i.quantity })), label }, '/comandas');
+  const opts = (o: Opt[] | undefined) => (Array.isArray(o) ? o : [])
+    .filter((x) => UUID.test(x.groupId) && UUID.test(x.choiceId) && Number.isInteger(x.quantity) && x.quantity >= 1 && x.quantity <= 50)
+    .slice(0, 20)
+    .map((x) => ({ groupId: x.groupId, choiceId: x.choiceId, quantity: x.quantity }));
+  const label = `${comandaLabel}: ${items.map((i) => `${i.quantity}× ${String(i.name ?? 'item').slice(0, 80)}`).join(', ')}`.slice(0, 300);
+  return send('order.create', { comandaId, items: items.map((i) => ({ presentationId: i.presentationId, quantity: i.quantity, options: opts(i.options) })), label }, '/comandas');
 }
 
 export async function cancelItem(_prev: ActionState | null, form: FormData): Promise<ActionState> {

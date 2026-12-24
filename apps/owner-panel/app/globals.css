@@ -4175,3 +4175,98 @@ a.stock-link.selected {
 .seg-stock button.active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .lixeira-lock { max-width: 420px; padding: 20px; }
 .lixeira-row { align-items: flex-start; }
+
+/* Escolhas do combo ao lançar pelo painel (energético, gelo…) */
+.launcher-chooser {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--fill, rgba(255, 255, 255, 0.04));
+  border: 1px solid var(--separator, rgba(255, 255, 255, 0.1));
+}
+.launcher-chooser-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.launcher-group {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.launcher-group legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 0;
+}
+.launcher-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.launcher-choice {
+  position: relative;
+  display: flex;
+}
+.launcher-choice-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 46px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--separator, rgba(255, 255, 255, 0.14));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.launcher-choice.on .launcher-choice-main {
+  border-color: transparent;
+  background: var(--accent, #ff375f);
+  color: #fff;
+  padding-right: 44px;
+}
+.launcher-choice-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.launcher-choice-minus {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.25);
+  color: #fff;
+  cursor: pointer;
+}
+.launcher-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.launcher-chip {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent, #ff375f);
+  background: color-mix(in srgb, var(--accent, #ff375f) 14%, transparent);
+}
